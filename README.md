@@ -14,25 +14,27 @@
 
 **[Live demo: Riverside property explorer &rarr;](https://knightchrism.github.io/jax-property-intelligence/)**
 
-The data foundation for [jax-property-mcp](https://github.com/knightchrism/jax-property-mcp), which puts an MCP server and AI agent on top of these tables.
+Operational geospatial data engineering for Duval County: parcel geometry, Property Appraiser tax-roll records, and site addresses are profiled, repaired, joined on STRAP, and checked with automated QA/QC before they land in PostGIS.
 
 ## What it does
 
-- **Profiles** the Duval parcel shapefile and the Property Appraiser pipe-delimited tax roll (`inspect_*.py`, `parse_*.py`).
-- **Loads** parcels (geometry repaired with `make_valid`, counts of invalid/missing geometry printed before load; the source file is never modified), properties and addresses into PostGIS (`load_*.py`, schema in `sql/create_tables.sql`, EPSG:2236).
+- **Profiles** the Duval parcel shapefile and the Property Appraiser pipe-delimited tax roll (`inspect_*.py`, `parse_*.py`): record counts, CRS, missing/duplicate STRAP and RE keys, invalid or empty geometry, and tax-roll record types.
+- **Repairs and loads** parcels (geometry repaired with `make_valid`, counts of invalid/missing geometry printed before load; the source file is never modified), properties and addresses into PostGIS (`load_*.py`, schema in `sql/create_tables.sql`, EPSG:2236).
+- **Joins** parcel polygons to assessor attributes on STRAP (`property_summary` view) and indexes parcel geometry with GiST so parcel/property lookups stay queryable.
+- **QA/QC** before and after load: malformed tax-roll rows rejected, missing and duplicate STRAP counts printed, address loads cancelled if the table already has rows, and source vs. database counts compared after the address ETL.
 - **Publishes** a static Leaflet explorer of Riverside parcels with address, market and assessed value (`docs/`). No owner names are included.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  A[Duval parcels<br/>Parcels.shp] --> P[load_parcels.py<br/>make_valid · feature IDs]
-  B[DCPAO tax roll<br/>pipe-delimited .txt] --> Q[load_properties.py<br/>load_addresses.py]
+  A[Duval parcels<br/>Parcels.shp] --> P[load_parcels.py<br/>make_valid · feature IDs · QA]
+  B[DCPAO tax roll<br/>pipe-delimited .txt] --> Q[load_properties.py<br/>load_addresses.py · QA]
   P --> DB[(PostgreSQL + PostGIS<br/>parcels · properties · property_addresses)]
   Q --> DB
+  DB --> J[property_summary<br/>parcel/property join on STRAP]
   DB --> G[docs/data/riverside_parcels.geojson]
   G --> W[docs/index.html<br/>Leaflet · GitHub Pages]
-  DB --> M[jax-property-mcp<br/>MCP server + agent]
 ```
 
 ## Quickstart (Windows)
@@ -50,16 +52,23 @@ psql -U postgres -d jax_property -f sql\create_tables.sql
 psql -U postgres -d jax_property -v ON_ERROR_STOP=1 -v loader_password=<strong-pw-1> -v reader_password=<strong-pw-2> -f sql\roles.sql
 copy .env.example .env               # DB_USER=jax_loader + its password (never the postgres superuser)
 python test_db_connection.py
+python inspect_parcels.py            # optional: geometry and key QA before load
+python inspect_tax_roll.py           # optional: tax-roll record-type counts
 python load_parcels.py               # PARCELS_PATH overrides .\data\raw\Parcels.shp
 python load_properties.py
 python load_addresses.py
 cd docs; python -m http.server 8000  # map at http://localhost:8000/
 ```
-Anything that only reads (notebooks, dashboards, the [jax-property-mcp](https://github.com/knightchrism/jax-property-mcp) server) should connect as `jax_reader`. Dependencies are pinned in `requirements.txt` (generated from `requirements.in`).
+Anything that only reads (notebooks, dashboards, map exports) should connect as `jax_reader`. Dependencies are pinned in `requirements.txt` (generated from `requirements.in`).
 
-## AI / agent angle
+## QA/QC
 
-This repo is the data layer. The agent work &mdash; MCP tools, a local Ollama agent and tool-choice evals &mdash; lives in [jax-property-mcp](https://github.com/knightchrism/jax-property-mcp).
+Load scripts print checks instead of silently accepting bad source rows:
+
+- Parcel geometry: invalid, missing, and empty geometries; `make_valid` repair; MultiPolygon output for PostGIS.
+- Parcel and tax-roll keys: missing and duplicate STRAP / RE values.
+- Tax-roll parsing: unexpected field counts skipped; address ETL reports malformed rows.
+- Address load: refuses to append when `property_addresses` already has rows; compares source and database counts after insert.
 
 ## Tech stack
 

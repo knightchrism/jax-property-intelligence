@@ -3,7 +3,7 @@
 --        -v loader_password="$(openssl rand -hex 24)" -v reader_password="$(openssl rand -hex 24)" -f sql/roles.sql
 -- Passwords are required psql variables (the script fails if either is missing) and are never stored in git.
 --   jax_loader : owns and (re)builds tables; used only by the load_* / clean_* / home_types scripts
---   jax_reader : SELECT only; used by the MCP server, agents, notebooks and dashboards
+--   jax_reader : SELECT only; used by notebooks, dashboards, map exports and other read-only tools
 SET jax.loader_pw = :'loader_password';
 SET jax.reader_pw = :'reader_password';
 DO $$
